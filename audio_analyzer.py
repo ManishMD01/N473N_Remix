@@ -46,7 +46,7 @@ def get_bpm_and_key(audio_path: str) -> Tuple[float, str]:
 
     # Tempo estimation via onset strength autocorrelation.
     onset_env = librosa.onset.onset_strength(y=y, sr=sr)
-    tempo = float(librosa.beat.tempo(onset_envelope=onset_env, sr=sr)[0])
+    tempo = float(librosa.feature.tempo(onset_envelope=onset_env, sr=sr)[0])
     logger.info("Detected BPM: %.2f", tempo)
 
     # Krumhansl-Schmuckler key estimation using chroma feature correlation.

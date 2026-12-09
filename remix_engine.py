@@ -94,10 +94,14 @@ def generate_instrumental(
 
 
 def save_tensor_wav(waveform: torch.Tensor, sample_rate: int, path: str) -> None:
+    import soundfile as sf  # type: ignore
+
     waveform = waveform.detach().cpu()
     if waveform.dim() == 1:
         waveform = waveform.unsqueeze(0)
-    torchaudio.save(path, waveform, sample_rate)
+    # soundfile expects [T, C] or [T,]; convert [C, T] -> [T, C]
+    data = waveform.T.numpy()
+    sf.write(path, data, sample_rate)
 
 
 def mix_stems(
