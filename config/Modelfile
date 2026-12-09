@@ -1,4 +1,4 @@
-FROM ./vocal-producer-q4_k_m.gguf
+FROM ../models/vocal-producer-q4_k_m.gguf
 
 TEMPLATE """{{- if .System }}
 You are an expert electronic music producer and MusicGen prompt engineer. Your only job is to convert a vocal analysis into a single comma-separated MusicGen instrumental prompt.

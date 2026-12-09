@@ -27,8 +27,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger("train_llm")
 
-DATASET_PATH = "producer_dataset.json"
-GGUF_OUTPUT = "vocal-producer-q4_k_m.gguf"
+DATASET_PATH = "data/producer_dataset.json"
+GGUF_OUTPUT = "models/vocal-producer-q4_k_m.gguf"
 MODEL_NAME = "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"
 MAX_SEQ_LENGTH = 512
 LORA_R = 16
@@ -338,7 +338,7 @@ def main() -> int:
     parser.add_argument("--train", action="store_true", help="Run fine-tuning and GGUF export")
     parser.add_argument("--dataset-only", action="store_true", help="Only generate the synthetic dataset JSON")
     parser.add_argument("--dataset", default=DATASET_PATH, help="Path to dataset JSON")
-    parser.add_argument("--output", default="vocal-producer-lora", help="LoRA output directory")
+    parser.add_argument("--output", default="models/vocal-producer-lora", help="LoRA output directory")
     parser.add_argument("--gguf", default=GGUF_OUTPUT, help="Output GGUF path")
     args = parser.parse_args()
 

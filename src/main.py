@@ -87,7 +87,7 @@ def run_pipeline(
 
         # Stage 3: MusicGen generation + mix.
         progress(0.75, desc="Generating instrumental with MusicGen...")
-        output_path = "output_remix.wav"
+        output_path = "outputs/output_remix.wav"
         remix(vocal_file, prompt, output_path=output_path)
 
         progress(1.0, desc="Complete")
@@ -176,7 +176,7 @@ def build_gradio() -> gr.Blocks:
     return demo
 
 
-def cli_main(vocal_path: str, style: str, output: str = "output_remix.wav") -> int:
+def cli_main(vocal_path: str, style: str, output: str = "outputs/output_remix.wav") -> int:
     if not is_ollama_running():
         logger.error("Ollama is not running. Start it with: ollama serve")
         return 1
@@ -196,7 +196,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="AI Vocal-to-Remix Pipeline")
     parser.add_argument("--vocal", help="Path to vocal .wav/.mp3 (CLI mode)")
     parser.add_argument("--style", default="Dark Cyberpunk Synthwave", help="Remix style")
-    parser.add_argument("--output", default="output_remix.wav", help="Output remix path")
+    parser.add_argument("--output", default="outputs/output_remix.wav", help="Output remix path")
     parser.add_argument("--ui", action="store_true", help="Launch Gradio web UI")
     parser.add_argument("--share", action="store_true", help="Create public Gradio share link")
     parser.add_argument("--port", type=int, default=7860, help="Gradio server port")

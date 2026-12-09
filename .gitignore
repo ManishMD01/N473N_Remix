@@ -1,0 +1,16 @@
+# Generated data / models / outputs
+data/
+models/
+outputs/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+.env
+
+# OS
+.DS_Store

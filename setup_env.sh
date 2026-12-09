@@ -152,7 +152,7 @@ Activate the environment on each new shell:
 
 Fine-tune + export GGUF:
 
-    python train_llm.py --train
+    python src/train_llm.py --train
 
 Import into Ollama (requires Ollama running: ollama serve):
 
