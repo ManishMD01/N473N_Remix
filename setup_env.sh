@@ -11,9 +11,11 @@ set -euo pipefail
 ###############################################################################
 REQUIREMENTS="requirements.txt"
 FORCE_GPU=0
+SCRIPT_ARGS=("$@")
 if [[ "${1:-}" == "--gpu" ]]; then
     FORCE_GPU=1
 fi
+SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
 ###############################################################################
 # Helpers
@@ -24,50 +26,84 @@ die() { echo "[setup] ERROR: $*" >&2; exit 1; }
 have_cmd() { command -v "$1" >/dev/null 2>&1; }
 
 ###############################################################################
-# 1. System packages (FFmpeg dev libs required by pydub / audiocraft / av)
+# 1. User-local environment or system packages
 ###############################################################################
-log "Detecting OS package manager..."
-if have_cmd apt-get; then
-    PM="apt-get"
-    SUDO="sudo"
-elif have_cmd dnf; then
-    PM="dnf"
-    SUDO="sudo"
-elif have_cmd yum; then
-    PM="yum"
-    SUDO="sudo"
-elif have_cmd brew; then
-    PM="brew"
-    SUDO=""
-else
-    die "No supported package manager found (apt/dnf/yum/brew). Install FFmpeg dev libs manually."
+VENV_DIR="$(pwd)/.venv"
+MICROMAMBA=""
+if have_cmd micromamba; then
+    MICROMAMBA="$(command -v micromamba)"
+elif [[ -x "$HOME/.local/bin/micromamba" ]]; then
+    MICROMAMBA="$HOME/.local/bin/micromamba"
 fi
 
-log "Installing system dependencies via ${PM}..."
-if [[ "$PM" == "apt-get" ]]; then
-    $SUDO apt-get update -y
-    $SUDO apt-get install -y \
-        ffmpeg \
-        libavcodec-dev libavformat-dev libavutil-dev \
-        libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
-        build-essential python3-dev python3-pip python3-venv git curl wget
-elif [[ "$PM" == "dnf" || "$PM" == "yum" ]]; then
-    $SUDO $PM install -y ffmpeg ffmpeg-devel gcc gcc-c++ python3-devel python3-pip git curl wget
-elif [[ "$PM" == "brew" ]]; then
-    brew install ffmpeg python@3.12 git curl wget
+if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" && -n "$MICROMAMBA" ]]; then
+    if [[ ! -f "$VENV_DIR/conda-meta/history" ]]; then
+        if [[ -e "$VENV_DIR" ]]; then
+            die "$VENV_DIR exists but is not a micromamba environment; move it aside and rerun."
+        fi
+        log "Creating user-local environment at $VENV_DIR..."
+        "$MICROMAMBA" create -y -p "$VENV_DIR" -c conda-forge \
+            python=3.11 pip ffmpeg pkg-config cmake ninja c-compiler cxx-compiler
+    fi
+    log "Continuing setup inside the micromamba environment..."
+    export MICROMAMBA
+    exec "$MICROMAMBA" run -p "$VENV_DIR" env REMIX_MICROMAMBA_ENV=1 \
+        bash "$SCRIPT_PATH" "${SCRIPT_ARGS[@]}"
+elif [[ "${REMIX_MICROMAMBA_ENV:-0}" == "1" ]]; then
+    log "Using user-local micromamba environment."
+else
+    log "Detecting OS package manager..."
+    if have_cmd apt-get; then
+        PM="apt-get"
+    elif have_cmd dnf; then
+        PM="dnf"
+    elif have_cmd yum; then
+        PM="yum"
+    elif have_cmd brew; then
+        PM="brew"
+    else
+        die "No supported package manager found and micromamba is unavailable. Install FFmpeg dev libs manually."
+    fi
+
+    SUDO=()
+    if [[ "$PM" != "brew" && "$EUID" -ne 0 ]]; then
+        if have_cmd sudo; then
+            SUDO=(sudo)
+        else
+            die "Installing system packages requires root; rerun as root or install sudo."
+        fi
+    fi
+
+    log "Installing system dependencies via ${PM}..."
+    if [[ "$PM" == "apt-get" ]]; then
+        "${SUDO[@]}" apt-get update -y
+        "${SUDO[@]}" apt-get install -y \
+            ffmpeg \
+            libavcodec-dev libavformat-dev libavutil-dev \
+            libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
+            build-essential python3-dev python3-pip python3-venv git curl wget
+    elif [[ "$PM" == "dnf" || "$PM" == "yum" ]]; then
+        "${SUDO[@]}" "$PM" install -y ffmpeg ffmpeg-devel gcc gcc-c++ python3-devel python3-pip git curl wget
+    elif [[ "$PM" == "brew" ]]; then
+        brew install ffmpeg python@3.12 git curl wget
+    fi
 fi
 
 ###############################################################################
 # 2. Python virtual environment
 ###############################################################################
-VENV_DIR=".venv"
-if [[ ! -d "$VENV_DIR" ]]; then
-    log "Creating virtual environment at $VENV_DIR..."
-    python3 -m venv "$VENV_DIR"
+if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" ]]; then
+    VENV_DIR=".venv"
+    if [[ ! -d "$VENV_DIR" ]]; then
+        log "Creating virtual environment at $VENV_DIR..."
+        python3 -m venv "$VENV_DIR"
+    fi
+    # shellcheck disable=SC1091
+    source "$VENV_DIR/bin/activate"
+    python3 -m pip install --upgrade pip setuptools wheel
+else
+    log "Using Python $(python3 --version) from $VENV_DIR."
 fi
-# shellcheck disable=SC1091
-source "$VENV_DIR/bin/activate"
-python3 -m pip install --upgrade pip setuptools wheel
 
 ###############################################################################
 # 3. PyTorch (CPU by default; CUDA build if --gpu or an NVIDIA GPU is present)
@@ -92,17 +128,17 @@ else
 fi
 
 ###############################################################################
-# 5. Fix known build incompatibilities (audiocraft needs Cython>=3 + spacy;
-#    numpy 2.x breaks spacy Cython builds under pip build isolation).
+# 5. Fix known build incompatibilities (AudioCraft 1.3.0 is the latest PyPI
+#    release; numpy 2.x breaks spacy Cython builds under pip build isolation).
 ###############################################################################
 log "Pinning Cython>=3.0.0 and pre-building audiocraft deps..."
 pip install --upgrade "cython>=3.0.0"
 
 # Install audiocraft --no-deps first so its hard-dep chain (av, spacy, etc.)
 # can be resolved individually against the already-installed numpy.
-log "Installing audiocraft (no-deps) and its runtime dependencies..."
-pip install --no-deps audiocraft
-pip install av einops julius num2words flashy hydra-core hydra-colorlog spacy
+log "Installing audiocraft 1.3.0 (no-deps) and its runtime dependencies..."
+pip install --no-deps "audiocraft==1.3.0"
+pip install av demucs einops encodec julius num2words flashy hydra-core hydra-colorlog spacy sentencepiece torchmetrics
 
 # Verify audiocraft imports (transformers may be needed by MusicGen).
 pip install transformers 2>/dev/null || true
@@ -148,7 +184,8 @@ SETUP COMPLETE
 ===============================================================================
 Activate the environment on each new shell:
 
-    source .venv/bin/activate
+    eval "$("$HOME/.local/bin/micromamba" shell hook -s bash)"
+    micromamba activate "$(pwd)/.venv"
 
 Fine-tune + export GGUF:
 
@@ -170,5 +207,7 @@ Notes:
 ===============================================================================
 EOF
 
-deactivate || true
+if declare -F deactivate >/dev/null; then
+    deactivate
+fi
 log "Done."

@@ -1,6 +1,7 @@
+# AudioCraft 1.3.0 is installed separately by setup_env.sh with --no-deps
+# because its package metadata pins an incompatible PyTorch version.
 torch>=2.3.0
 torchaudio>=2.3.0
-audiocraft>=2.0.0
 librosa>=0.10.2
 faster-whisper>=1.0.0
 pydub>=0.25.1
