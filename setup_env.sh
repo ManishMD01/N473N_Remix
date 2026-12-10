@@ -28,7 +28,7 @@ have_cmd() { command -v "$1" >/dev/null 2>&1; }
 ###############################################################################
 # 1. User-local environment or system packages
 ###############################################################################
-VENV_DIR="$(pwd)/.venv"
+VENV_DIR="${VIRTUAL_ENV:-$(pwd)/.venv}"
 MICROMAMBA=""
 if have_cmd micromamba; then
     MICROMAMBA="$(command -v micromamba)"
@@ -36,7 +36,7 @@ elif [[ -x "$HOME/.local/bin/micromamba" ]]; then
     MICROMAMBA="$HOME/.local/bin/micromamba"
 fi
 
-if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" && -n "$MICROMAMBA" ]]; then
+if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" && -z "${VIRTUAL_ENV:-}" && -n "$MICROMAMBA" ]]; then
     if [[ ! -f "$VENV_DIR/conda-meta/history" ]]; then
         if [[ -e "$VENV_DIR" ]]; then
             die "$VENV_DIR exists but is not a micromamba environment; move it aside and rerun."
@@ -70,11 +70,15 @@ else
         if have_cmd sudo; then
             SUDO=(sudo)
         else
-            die "Installing system packages requires root; rerun as root or install sudo."
+            log "WARNING: Cannot install system packages without root or sudo; skipping this step."
+            log "Install FFmpeg, its development libraries, and build tools through your OS administrator if needed."
+            PM="skip"
         fi
     fi
 
-    log "Installing system dependencies via ${PM}..."
+    if [[ "$PM" != "skip" ]]; then
+        log "Installing system dependencies via ${PM}..."
+    fi
     if [[ "$PM" == "apt-get" ]]; then
         "${SUDO[@]}" apt-get update -y
         "${SUDO[@]}" apt-get install -y \
@@ -93,13 +97,17 @@ fi
 # 2. Python virtual environment
 ###############################################################################
 if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" ]]; then
-    VENV_DIR=".venv"
-    if [[ ! -d "$VENV_DIR" ]]; then
-        log "Creating virtual environment at $VENV_DIR..."
-        python3 -m venv "$VENV_DIR"
+    if [[ -n "${VIRTUAL_ENV:-}" ]]; then
+        log "Using active virtual environment at $VIRTUAL_ENV."
+    else
+        VENV_DIR=".venv"
+        if [[ ! -d "$VENV_DIR" ]]; then
+            log "Creating virtual environment at $VENV_DIR..."
+            python3 -m venv "$VENV_DIR"
+        fi
+        # shellcheck disable=SC1091
+        source "$VENV_DIR/bin/activate"
     fi
-    # shellcheck disable=SC1091
-    source "$VENV_DIR/bin/activate"
     python3 -m pip install --upgrade pip setuptools wheel
 else
     log "Using Python $(python3 --version) from $VENV_DIR."
@@ -184,8 +192,18 @@ SETUP COMPLETE
 ===============================================================================
 Activate the environment on each new shell:
 
+EOF
+
+if [[ "${REMIX_MICROMAMBA_ENV:-0}" == "1" ]]; then
+    cat <<'EOF'
     eval "$("$HOME/.local/bin/micromamba" shell hook -s bash)"
     micromamba activate "$(pwd)/.venv"
+EOF
+else
+    printf '    source "%s/bin/activate"\n' "${VIRTUAL_ENV:-$(pwd)/.venv}"
+fi
+
+cat <<'EOF'
 
 Fine-tune + export GGUF:
 
