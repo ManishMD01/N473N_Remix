@@ -28,7 +28,7 @@ have_cmd() { command -v "$1" >/dev/null 2>&1; }
 ###############################################################################
 # 1. User-local environment or system packages
 ###############################################################################
-VENV_DIR="${VIRTUAL_ENV:-$(pwd)/.venv}"
+VENV_DIR="$(pwd)/.venv"
 MICROMAMBA=""
 if have_cmd micromamba; then
     MICROMAMBA="$(command -v micromamba)"
@@ -36,7 +36,7 @@ elif [[ -x "$HOME/.local/bin/micromamba" ]]; then
     MICROMAMBA="$HOME/.local/bin/micromamba"
 fi
 
-if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" && -z "${VIRTUAL_ENV:-}" && -n "$MICROMAMBA" ]]; then
+if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" && -n "$MICROMAMBA" ]]; then
     if [[ ! -f "$VENV_DIR/conda-meta/history" ]]; then
         if [[ -e "$VENV_DIR" ]]; then
             die "$VENV_DIR exists but is not a micromamba environment; move it aside and rerun."
@@ -97,13 +97,33 @@ fi
 # 2. Python virtual environment
 ###############################################################################
 if [[ "${REMIX_MICROMAMBA_ENV:-0}" != "1" ]]; then
-    if [[ -n "${VIRTUAL_ENV:-}" ]]; then
-        log "Using active virtual environment at $VIRTUAL_ENV."
-    else
-        VENV_DIR=".venv"
-        if [[ ! -d "$VENV_DIR" ]]; then
-            log "Creating virtual environment at $VENV_DIR..."
-            python3 -m venv "$VENV_DIR"
+    PYTHON_BIN=""
+    if [[ -n "${VIRTUAL_ENV:-}" && -x "$VIRTUAL_ENV/bin/python" ]]; then
+        if "$VIRTUAL_ENV/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+            PYTHON_BIN="$VIRTUAL_ENV/bin/python"
+            VENV_DIR="$VIRTUAL_ENV"
+            log "Using active Python $("$PYTHON_BIN" --version 2>&1) at $VENV_DIR."
+        else
+            log "Active environment uses Python $("$VIRTUAL_ENV/bin/python" --version 2>&1); Python 3.10+ is required."
+        fi
+    fi
+
+    if [[ -z "$PYTHON_BIN" ]]; then
+        for candidate in python3.12 python3.11 python3.10 python3; do
+            if have_cmd "$candidate" && "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+                PYTHON_BIN="$(command -v "$candidate")"
+                break
+            fi
+        done
+        [[ -n "$PYTHON_BIN" ]] || die "Python 3.10 or newer is required. Install Python 3.10+ or use the micromamba setup path."
+
+        if [[ -e "$VENV_DIR" ]]; then
+            if [[ ! -x "$VENV_DIR/bin/python" ]] || ! "$VENV_DIR/bin/python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+                die "$VENV_DIR exists but does not use Python 3.10+; move it aside and rerun."
+            fi
+        else
+            log "Creating Python 3.10+ virtual environment at $VENV_DIR..."
+            "$PYTHON_BIN" -m venv "$VENV_DIR"
         fi
         # shellcheck disable=SC1091
         source "$VENV_DIR/bin/activate"
@@ -200,7 +220,7 @@ if [[ "${REMIX_MICROMAMBA_ENV:-0}" == "1" ]]; then
     micromamba activate "$(pwd)/.venv"
 EOF
 else
-    printf '    source "%s/bin/activate"\n' "${VIRTUAL_ENV:-$(pwd)/.venv}"
+    printf '    source "%s/bin/activate"\n' "$VENV_DIR"
 fi
 
 cat <<'EOF'
